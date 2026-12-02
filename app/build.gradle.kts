@@ -1,71 +1,79 @@
+// The SOBA data processing Lambda functions. The build settings follow Helios's Java style
+// guide: Java 25, JUnit, JaCoCo with at least 90% line coverage, google-java-format through
+// Spotless, and Checkstyle with Google's checks.
+
 plugins {
     java
-    // Coverage, formatting and lint (Google Java Style)
     jacoco
     checkstyle
-    id("com.diffplug.spotless") version "8.12.0"
-}
-
-repositories {
-    // Use Maven Central for resolving dependencies.
-    mavenCentral()
-    // Add GitHub Packages
-    maven {
-        url = uri("https://maven.pkg.github.com/kench/soba-dataformats")
-        credentials {
-            username = System.getenv("GITHUB_ACTOR")
-            password = System.getenv("GITHUB_TOKEN")
-        }
-    }
+    alias(libs.plugins.spotless)
 }
 
 val mockitoAgent = configurations.create("mockitoAgent")
 
 dependencies {
-    // This dependency is used by the application.
     implementation(libs.guava)
-    // Log4j2
-    implementation("org.apache.logging.log4j:log4j-api:2.25.3")
-    implementation("org.apache.logging.log4j:log4j-core:2.25.3")
-    // Dagger
-    implementation("com.google.dagger:dagger:2.53.1")
-    annotationProcessor("javax.annotation:javax.annotation-api:1.3.2")
-    annotationProcessor("com.google.dagger:dagger-compiler:2.53.1")
-    // AWS Lambda
-    implementation("com.amazonaws:aws-lambda-java-core:1.4.0")
-    implementation("com.amazonaws:aws-lambda-java-events:3.16.1")
-    runtimeOnly("com.amazonaws:aws-lambda-java-log4j2:1.5.1")
-    // AWS SDK
-    // DynamoDB Java client
-    implementation(platform("software.amazon.awssdk:bom:2.41.10"))
-    implementation("software.amazon.awssdk:dynamodb-enhanced")
-    implementation("software.amazon.awssdk:s3")
-    implementation("software.amazon.awssdk:sqs")
-    // twitch4j
-    implementation("com.github.twitch4j:twitch4j:1.25.0")
-    // Stripe
-    implementation("com.stripe:stripe-java:31.4.1")
-    // Data
-    implementation("org.seattleoba:soba-dataformats:1.2")
-    // Jackson for report generation
-    implementation("com.fasterxml.jackson.core:jackson-annotations:2.20")
-    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-csv:2.20.1")
-    // JUnit
+    implementation(libs.log4j.api)
+    implementation(libs.log4j.core)
+    runtimeOnly(libs.aws.lambda.log4j2)
+
+    // Dependency injection
+    implementation(libs.dagger)
+    annotationProcessor(libs.javax.annotation.api)
+    annotationProcessor(libs.dagger.compiler)
+
+    // AWS Lambda and the AWS SDK
+    implementation(libs.aws.lambda.core)
+    implementation(libs.aws.lambda.events)
+    implementation(platform(libs.aws.sdk.bom))
+    implementation(libs.aws.sdk.dynamodb.enhanced)
+    implementation(libs.aws.sdk.s3)
+    implementation(libs.aws.sdk.sqs)
+
+    implementation(libs.twitch4j)
+    implementation(libs.stripe)
+    implementation(libs.soba.dataformats)
+
+    // Jackson, for the CSV reports
+    implementation(libs.jackson.annotations)
+    implementation(libs.jackson.dataformat.csv)
+
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    // Mockito, loaded as a Java agent by the test task
+    testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.junit.jupiter)
     mockitoAgent(libs.mockito.core) { isTransitive = false }
-    // DynamoDB Local for unit testing
-    testImplementation("software.amazon.dynamodb:DynamoDBLocal:3.2.0")
+    // DynamoDB Local, for the handler tests
+    testImplementation(libs.dynamodb.local)
 }
 
-tasks.named<Test>("test") {
-    // Use JUnit Platform for unit tests.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+// -Xlint:-classfile: stripe-java refers to gson annotations it doesn't ship, which javac reports
+// once per use. Those warnings are about the dependency, not this code.
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+    options.release = 25
+    options.compilerArgs.addAll(
+        listOf("-Xlint:all", "-Xlint:-processing", "-Xlint:-serial", "-Xlint:-classfile"),
+    )
+}
+
+// Byte-for-byte reproducible jars and zips, so an unchanged Lambda keeps the same CDK asset hash
+// and isn't redeployed.
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+tasks.withType<Test>().configureEach {
     useJUnitPlatform()
-    // Load Mockito as an agent instead of self-attaching (required on JDK 21+).
+    // Mockito as a Java agent instead of self-attaching (required on JDK 21 and later).
     jvmArgs("-javaagent:${mockitoAgent.asPath}")
     // The Secrets Manager extension requests read the Lambda session token.
     environment("AWS_SESSION_TOKEN", "test-session-token")
@@ -77,26 +85,29 @@ jacoco {
 }
 
 // Dagger-generated classes are excluded from coverage.
-val coverageExcludes = listOf("**/Dagger*", "**/*_Factory*", "**/*_Provide*Factory*", "**/*_MembersInjector*")
+val coverageExcludes =
+    listOf("**/Dagger*", "**/*_Factory*", "**/*_Provide*Factory*", "**/*_MembersInjector*")
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
-    classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude(coverageExcludes) } }))
+    classDirectories.setFrom(
+        files(classDirectories.files.map { fileTree(it) { exclude(coverageExcludes) } }),
+    )
     reports {
         xml.required = true
         html.required = true
     }
 }
 
-// Build fails if line coverage drops below 90%.
+// At least 90% line coverage of hand-written code.
 tasks.jacocoTestCoverageVerification {
-    dependsOn(tasks.test)
-    classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude(coverageExcludes) } }))
+    dependsOn(tasks.jacocoTestReport)
+    classDirectories.setFrom(
+        files(classDirectories.files.map { fileTree(it) { exclude(coverageExcludes) } }),
+    )
     violationRules {
         rule {
             limit {
                 counter = "LINE"
-                value = "COVEREDRATIO"
                 minimum = "0.90".toBigDecimal()
             }
         }
@@ -107,47 +118,38 @@ tasks.check {
     dependsOn(tasks.jacocoTestCoverageVerification)
 }
 
-// google-java-format, checked by spotlessCheck (part of `check`). Run `./gradlew spotlessApply` to fix.
-spotless {
-    java {
-        googleJavaFormat(libs.versions.google.java.format.get()).reflowLongStrings()
-        removeUnusedImports()
-        trimTrailingWhitespace()
-        endWithNewline()
-    }
-}
-
-// Checkstyle with Google's google_checks.xml (bundled with Checkstyle). Any warning fails the build.
+// Checkstyle with google_checks.xml, which ships inside the Checkstyle jar. Any warning fails
+// the build.
 checkstyle {
-    toolVersion = libs.versions.checkstyle.get()
-    config = resources.text.fromString(
-        resources.text.fromArchiveEntry(
-            configurations.checkstyle.get().filter { it.name.startsWith("checkstyle-") },
-            "google_checks.xml"
-        ).asString()
+    val version = libs.versions.checkstyle.get()
+    toolVersion = version
+    config = resources.text.fromArchiveEntry(
+        configurations.checkstyle.get().filter { it.name == "checkstyle-$version.jar" },
+        "google_checks.xml",
     )
     maxWarnings = 0
-    isIgnoreFailures = false
 }
 
-// Apply a specific Java toolchain to ease working on different environments.
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(25)
+// google-java-format, checked by spotlessCheck (part of `check`). `./gradlew spotlessApply`
+// fixes the formatting.
+spotless {
+    java {
+        target("src/**/*.java")
+        googleJavaFormat(libs.versions.google.java.format.get())
     }
 }
 
-tasks {
-    register<Zip>("buildZip") {
-        dependsOn(jar)
-        from(compileJava)
-        from(processResources)
-        into("lib") {
-            from(configurations.runtimeClasspath)
-        }
+// The Lambda package: the classes and resources, with the runtime dependencies in lib/. soba-cdk
+// deploys it from app/build/distributions/app.zip, so the name stays fixed whatever the version.
+val buildZip = tasks.register<Zip>("buildZip") {
+    archiveFileName = "app.zip"
+    from(tasks.compileJava)
+    from(tasks.processResources)
+    into("lib") {
+        from(configurations.runtimeClasspath)
     }
+}
 
-    build {
-        dependsOn("buildZip")
-    }
+tasks.build {
+    dependsOn(buildZip)
 }

@@ -45,7 +45,10 @@ class EventRegistrationRosterRequestHandlerTest {
   void writesOneRowPerRegisteredTicket() {
     final SdkIterable<Page<BevyTicket>> pages =
         () ->
-            List.of(Page.create(List.of(ticket(2, "TTA25060002"), ticket(1, "TTA25060001"))))
+            List.of(
+                    Page.builder(BevyTicket.class)
+                        .items(List.of(ticket(2, "TTA25060002"), ticket(1, "TTA25060001")))
+                        .build())
                 .iterator();
     when(ticketTable.query(any(QueryEnhancedRequest.class))).thenReturn(PageIterable.create(pages));
     final EventRegistration registration = new EventRegistration();
@@ -69,7 +72,7 @@ class EventRegistrationRosterRequestHandlerTest {
   @Test
   void failsWhenTheRosterCannotBeUploaded() {
     final SdkIterable<Page<BevyTicket>> pages =
-        () -> List.of(Page.<BevyTicket>create(List.of())).iterator();
+        () -> List.of(Page.builder(BevyTicket.class).items(List.of()).build()).iterator();
     when(ticketTable.query(any(QueryEnhancedRequest.class))).thenReturn(PageIterable.create(pages));
     when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
         .thenThrow(S3Exception.builder().message("denied").build());

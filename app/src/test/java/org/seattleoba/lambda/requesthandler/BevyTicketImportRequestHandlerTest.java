@@ -69,7 +69,7 @@ class BevyTicketImportRequestHandlerTest {
     otherEvent.setId(62005);
     otherEvent.setTicketId("TTA25062005");
     table.putItem(otherEvent);
-    clearInvocations(table);
+    clearInvocations((Object) table);
 
     assertEquals(2, importCsv(CSV));
 
@@ -87,7 +87,7 @@ class BevyTicketImportRequestHandlerTest {
   @Test
   void writesNothingWhenTheExportHasNotChanged() {
     importCsv(CSV);
-    clearInvocations(table);
+    clearInvocations((Object) table);
 
     assertEquals(0, importCsv(CSV));
 
@@ -98,7 +98,7 @@ class BevyTicketImportRequestHandlerTest {
   @Test
   void updatesOnlyTheTicketsThatChanged() {
     importCsv(CSV);
-    clearInvocations(table);
+    clearInvocations((Object) table);
     final String checkedIn =
         CSV.replace(
             "TTE25065089,Viewer,Free,,,,", "TTE25065089,Viewer,Free,,2025-11-15 19:00:00+00:00,,");

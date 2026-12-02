@@ -28,7 +28,8 @@ class TwitchAccountSyncRequestHandlerTest {
   void refreshesAccountsInBatchesOfOneHundred() {
     final List<TwitchAccount> stored = new ArrayList<>();
     IntStream.range(0, 150).forEach(i -> stored.add(account(i)));
-    final SdkIterable<Page<TwitchAccount>> pages = () -> List.of(Page.create(stored)).iterator();
+    final SdkIterable<Page<TwitchAccount>> pages =
+        () -> List.of(Page.builder(TwitchAccount.class).items(stored).build()).iterator();
     when(table.scan()).thenReturn(PageIterable.create(pages));
     when(twitchDataProvider.getTwitchAccountsByUserIds(anyList()))
         .thenReturn(List.of(account(1), account(2)));

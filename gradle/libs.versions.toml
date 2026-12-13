@@ -17,7 +17,7 @@ junit = "6.1.3"
 log4j = "2.26.1"
 mockito = "5.25.0"
 soba-dataformats = "1.2"
-stripe = "31.4.1"
+stripe = "34.2.0"
 twitch4j = "1.27.0"
 
 [libraries]
